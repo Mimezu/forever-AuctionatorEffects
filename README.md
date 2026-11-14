@@ -1,6 +1,6 @@
 # Auctionator Effects
 
-Search Auctionator's **Shopping** tab by tooltip text.
+Search auctions by tooltip text, from the Buy or Shopping tab.
 
 ```
 sword #magical spells
@@ -12,6 +12,6 @@ sword #magical spells
 - Several `#` = all must match.
 - Works with shopping lists and the advanced search fields (put `#` in the name).
 
-Needs Auctionator (modern auction house). Doesn't touch the Blizzard Buy tab.
+A `#` search on the Buy tab opens in Shopping (same category and levels), where the filter runs. Needs Auctionator.
 
 Tests: `lua5.1 tests/test_logic.lua`

@@ -34,6 +34,17 @@ function L.SplitEffect(term)
   return trim(head) .. rest, effects
 end
 
+-- Auctionator advanced term: name;category;minIlvl;maxIlvl;minLevel;maxLevel
+function L.BuildTerm(text, categoryKey, minLevel, maxLevel)
+  local function num(n)
+    n = tonumber(n)
+    return (n and n > 0) and tostring(n) or ""
+  end
+  local term = (text or "") .. DIVIDER .. (categoryKey or "") .. DIVIDER .. DIVIDER .. DIVIDER
+    .. num(minLevel) .. DIVIDER .. num(maxLevel)
+  return (term:gsub(DIVIDER .. "+$", ""))
+end
+
 -- Removes colour codes and textures, lowercases.
 function L.CleanLine(text)
   if type(text) ~= "string" then

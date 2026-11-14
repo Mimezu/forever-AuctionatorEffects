@@ -106,6 +106,70 @@ end
 
 local installed = Install()
 
+-- Blizzard Buy tab: a search with "#" is handed to the Shopping tab, which
+-- can filter. Blizzard's own results are never touched (keeps buying untainted).
+local function SelectedCategoryKey()
+  local list = AuctionHouseFrame.CategoriesList
+  if not (list and list.GetSelectedCategory and AuctionCategories) then
+    return ""
+  end
+  local names = {}
+  local node = { subCategories = AuctionCategories }
+  for _, index in ipairs({ list:GetSelectedCategory() }) do
+    node = node and node.subCategories and node.subCategories[index]
+    if not (node and node.name) then
+      break
+    end
+    table.insert(names, node.name)
+  end
+  return table.concat(names, "/")
+end
+
+local function SearchInShopping(text, minLevel, maxLevel)
+  if not (AuctionatorTabs_Shopping and AuctionatorShoppingFrame) then
+    return
+  end
+  local okCat, categoryKey = pcall(SelectedCategoryKey)
+  local term = L.BuildTerm(text, okCat and categoryKey or "", minLevel, maxLevel)
+  AuctionatorTabs_Shopping:Click()
+  C_Timer.After(0, function()
+    WrapCreateSearchTerm(AuctionatorShoppingFrame.SearchProvider)
+    AuctionatorShoppingFrame:DoSearch({ term }, {})
+    if AuctionatorShoppingFrame.SearchOptions then
+      AuctionatorShoppingFrame.SearchOptions:SetSearchTerm(term)
+    end
+    if Auctionator.Shopping and Auctionator.Shopping.Recents then
+      Auctionator.Shopping.Recents.Save(term)
+    end
+  end)
+end
+
+local buyHooked = false
+local function HookBuyTab()
+  if buyHooked or not AuctionHouseFrame then
+    return
+  end
+  buyHooked = true
+  if AuctionHouseFrame.SendBrowseQuery then
+    hooksecurefunc(AuctionHouseFrame, "SendBrowseQuery", function(_, searchString, minLevel, maxLevel)
+      if type(searchString) == "string" and searchString:find("#", 1, true) then
+        SearchInShopping(searchString, minLevel, maxLevel)
+      end
+    end)
+  else
+    local bar = AuctionHouseFrame.SearchBar
+    local button = bar and bar.SearchButton
+    if button then
+      button:HookScript("OnClick", function()
+        local text = bar.SearchBox and bar.SearchBox:GetText()
+        if text and text:find("#", 1, true) then
+          SearchInShopping(text)
+        end
+      end)
+    end
+  end
+end
+
 -- Shopping frame is built when the auction house first opens; wrap its copy
 -- too in case it was created before this file ran.
 local events = CreateFrame("Frame")
@@ -121,4 +185,5 @@ events:SetScript("OnEvent", function()
       WrapCreateSearchTerm(AuctionatorShoppingFrame.SearchProvider)
     end
   end)
+  HookBuyTab()
 end)

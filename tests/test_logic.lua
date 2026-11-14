@@ -41,4 +41,11 @@ eq(L.Matches(tip, { "magical spells", "nature" }), false, "one missing")
 eq(L.Matches({}, { "x" }), false, "empty tooltip")
 eq(L.Matches(tip, { "up to 19." }), true, "plain find, no patterns")
 
+-- BuildTerm
+eq(L.BuildTerm("sword #magical spells", "Weapons/One-Handed", 20, 25), "sword #magical spells;Weapons/One-Handed;;;20;25", "full term")
+eq(L.BuildTerm("sword #x", "", nil, nil), "sword #x", "bare term")
+eq(L.BuildTerm("#x", "Armor", 0, 0), "#x;Armor", "zero levels dropped")
+t, e = L.SplitEffect(L.BuildTerm("sword #magical spells", "Weapons", 20))
+eq(t, "sword;Weapons;;;20", "round trip"); eq(e[1], "magical spells", "round trip effect")
+
 if fails == 0 then print("ok") else os.exit(1) end
