@@ -4,6 +4,19 @@
 -- Each result's tooltip is read and results without the text are dropped.
 local L = AuctionatorEffects.Logic
 
+-- /aeffects debug: print what each search does (until /reload).
+local debugOn = false
+local function Debug(...)
+  if debugOn then
+    print("|cffffd200AE|r", ...)
+  end
+end
+SLASH_AUCTIONATOREFFECTS1 = "/aeffects"
+SlashCmdList.AUCTIONATOREFFECTS = function()
+  debugOn = not debugOn
+  print("|cffffd200Auctionator Effects:|r debug " .. (debugOn and "on" or "off"))
+end
+
 local MAX_TRIES = 6
 local RETRY_DELAY = 0.25
 
@@ -55,13 +68,17 @@ end
 function EffectFilterMixin:Check()
   self.tries = self.tries + 1
   local ok, lines = pcall(ReadLines, self.key)
-  if not ok then lines = {} end
+  local err
+  if not ok then err, lines = lines, {} end
   -- Uncached items give a short (or empty) tooltip at first: retry a few times.
   if #lines < 2 and self.tries < MAX_TRIES then
     C_Timer.After(RETRY_DELAY, function() self:Check() end)
     return
   end
-  self.filterTracker:ReportFilterComplete(L.Matches(lines, self.effects))
+  local match = L.Matches(lines, self.effects)
+  Debug(self.key.itemID, lines[1] or "?", #lines .. " lines", match and "KEEP" or "drop",
+    err and ("error: " .. tostring(err)) or "")
+  self.filterTracker:ReportFilterComplete(match)
 end
 
 -- Strip "#effect" before Auctionator parses the term; keep it as an extra filter.
@@ -75,6 +92,7 @@ local function WrapCreateSearchTerm(target)
   local wrapper = function(self, term, ...)
     local clean, effects = L.SplitEffect(term)
     local result = original(self, clean, ...)
+    Debug("search", clean, effects and table.concat(effects, " + ") or "no #")
     if effects and type(result) == "table" and type(result.extraFilters) == "table" then
       result.extraFilters.effect = effects
     end
@@ -96,6 +114,7 @@ local function Install()
   local originalCreate = filters.Create
   filters.Create = function(browseResult, allFilters, filterTracker)
     local result = originalCreate(browseResult, allFilters, filterTracker)
+    Debug("result", browseResult.itemKey and browseResult.itemKey.itemID, allFilters and allFilters.effect and "checking" or "no effect")
     if type(allFilters) == "table" and allFilters.effect then
       table.insert(result, CreateAndInitFromMixin(EffectFilterMixin, filterTracker, browseResult, allFilters.effect))
     end
@@ -125,15 +144,21 @@ local function SelectedCategoryKey()
   return table.concat(names, "/")
 end
 
-local function SearchInShopping(text, minLevel, maxLevel)
-  if not (AuctionatorTabs_Shopping and AuctionatorShoppingFrame) then
+-- Blizzard's own (empty) answer to the "#" query must land before Shopping
+-- searches, or Auctionator takes it as its own result and stops with nothing.
+local pendingTerm
+local waiter = CreateFrame("Frame")
+
+local function RunPending()
+  waiter:UnregisterAllEvents()
+  local term = pendingTerm
+  pendingTerm = nil
+  if not term then
     return
   end
-  local okCat, categoryKey = pcall(SelectedCategoryKey)
-  local term = L.BuildTerm(text, okCat and categoryKey or "", minLevel, maxLevel)
-  AuctionatorTabs_Shopping:Click()
-  C_Timer.After(0, function()
+  C_Timer.After(0.1, function()
     WrapCreateSearchTerm(AuctionatorShoppingFrame.SearchProvider)
+    Debug("term", term)
     AuctionatorShoppingFrame:DoSearch({ term }, {})
     if AuctionatorShoppingFrame.SearchOptions then
       AuctionatorShoppingFrame.SearchOptions:SetSearchTerm(term)
@@ -141,6 +166,23 @@ local function SearchInShopping(text, minLevel, maxLevel)
     if Auctionator.Shopping and Auctionator.Shopping.Recents then
       Auctionator.Shopping.Recents.Save(term)
     end
+  end)
+end
+
+waiter:SetScript("OnEvent", RunPending)
+
+local function SearchInShopping(text, minLevel, maxLevel)
+  if not (AuctionatorTabs_Shopping and AuctionatorShoppingFrame) then
+    return
+  end
+  local okCat, categoryKey = pcall(SelectedCategoryKey)
+  pendingTerm = L.BuildTerm(text, okCat and categoryKey or "", minLevel, maxLevel)
+  AuctionatorTabs_Shopping:Click()
+  waiter:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+  waiter:RegisterEvent("AUCTION_HOUSE_BROWSE_FAILURE")
+  local myTerm = pendingTerm
+  C_Timer.After(2, function()
+    if pendingTerm == myTerm then RunPending() end
   end)
 end
 

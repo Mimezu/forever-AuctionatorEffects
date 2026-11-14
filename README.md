@@ -14,4 +14,6 @@ sword #magical spells
 
 A `#` search on the Buy tab opens in Shopping (same category and levels), where the filter runs. Needs Auctionator.
 
+Debug: `/aeffects` (prints each checked item).
+
 Tests: `lua5.1 tests/test_logic.lua`
