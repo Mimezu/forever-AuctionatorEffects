@@ -17,26 +17,30 @@ SlashCmdList.AUCTIONATOREFFECTS = function()
   print("|cffffd200Auctionator Effects:|r debug " .. (debugOn and "on" or "off"))
 end
 
-local MAX_TRIES = 6
+local MAX_TRIES = 8
 local RETRY_DELAY = 0.25
 
 -- Tooltip text of an auction item key, as a list of strings.
 local scanTip
-local function ReadLines(key)
-  local lines = {}
-  if C_TooltipInfo and C_TooltipInfo.GetItemKey then
-    local info = C_TooltipInfo.GetItemKey(key.itemID, key.itemLevel or 0, key.itemSuffix or 0)
-    if info and info.lines then
-      for _, line in ipairs(info.lines) do
-        if line.leftText == nil and TooltipUtil and TooltipUtil.SurfaceArgs then
-          TooltipUtil.SurfaceArgs(line)
-        end
-        if line.leftText then table.insert(lines, line.leftText) end
-        if line.rightText then table.insert(lines, line.rightText) end
-      end
-    end
-    return lines
+-- Both the data API and a hidden tooltip are read: on random-suffix items
+-- ("of the Channeler") one of them can miss the suffix stats.
+local function ReadInfoLines(key, lines)
+  if not (C_TooltipInfo and C_TooltipInfo.GetItemKey) then
+    return
   end
+  local info = C_TooltipInfo.GetItemKey(key.itemID, key.itemLevel or 0, key.itemSuffix or 0)
+  if info and info.lines then
+    for _, line in ipairs(info.lines) do
+      if line.leftText == nil and TooltipUtil and TooltipUtil.SurfaceArgs then
+        TooltipUtil.SurfaceArgs(line)
+      end
+      if line.leftText then table.insert(lines, line.leftText) end
+      if line.rightText then table.insert(lines, line.rightText) end
+    end
+  end
+end
+
+local function ReadTipLines(key, lines)
   if not scanTip then
     scanTip = CreateFrame("GameTooltip", "AuctionatorEffectsScanTip", nil, "GameTooltipTemplate")
   end
@@ -49,6 +53,14 @@ local function ReadLines(key)
     if right and right:GetText() then table.insert(lines, right:GetText()) end
   end
   scanTip:Hide()
+end
+
+local function ReadLines(key)
+  local lines = {}
+  pcall(ReadInfoLines, key, lines)
+  if scanTip == nil or scanTip.SetItemKey then
+    pcall(ReadTipLines, key, lines)
+  end
   return lines
 end
 
@@ -70,14 +82,15 @@ function EffectFilterMixin:Check()
   local ok, lines = pcall(ReadLines, self.key)
   local err
   if not ok then err, lines = lines, {} end
-  -- Uncached items give a short (or empty) tooltip at first: retry a few times.
-  if #lines < 2 and self.tries < MAX_TRIES then
+  local match = L.Matches(lines, self.effects)
+  -- Uncached items (and their suffix stats) can arrive late: before dropping
+  -- an item, look again a few times.
+  if not match and self.tries < MAX_TRIES then
     C_Timer.After(RETRY_DELAY, function() self:Check() end)
     return
   end
-  local match = L.Matches(lines, self.effects)
-  Debug(self.key.itemID, lines[1] or "?", #lines .. " lines", match and "KEEP" or "drop",
-    err and ("error: " .. tostring(err)) or "")
+  Debug(self.key.itemID, "suffix " .. tostring(self.key.itemSuffix), lines[1] or "?",
+    #lines .. " lines", match and "KEEP" or "drop", err and ("error: " .. tostring(err)) or "")
   self.filterTracker:ReportFilterComplete(match)
 end
 
